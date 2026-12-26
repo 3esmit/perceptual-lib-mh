@@ -134,8 +134,10 @@ fn correlate(data: &[u8]) -> Vec<f32> {
         array::from_fn(|i| {
             let x = i.abs_diff(RADIUS);
             let y = j.abs_diff(RADIUS);
-            let r2 = (x * x + y * y) as f64 * 0.25;
-            ((2.0 - r2) * (-0.5 * r2).exp()) as f32
+            // GetMHKernel evaluates both exp and the product as float.
+            // Rounding only the final weight can flip nearly tied blocks.
+            let r2 = (x * x + y * y) as f32 * 0.25;
+            (2.0 - r2) * (-0.5 * r2).exp()
         })
     });
     const PITCH: usize = SIZE + 2 * RADIUS;
@@ -187,6 +189,30 @@ pub fn hash(image: &Rgb<'_>) -> Vec<String> {
         sums.map(|v| v > mean)
     });
     vec![pack_hex(bits)]
+}
+
+#[test]
+fn keeps_libphash_decisions_for_nearly_equal_block_sums() {
+    // ph_mh_imagehash (pHash e5bdad184), RGB checkerboard starting with black.
+    let pixels = (0..SIZE * SIZE)
+        .flat_map(|i| {
+            let parity = (i / SIZE + i % SIZE) % 2;
+            [255 * parity as u8; 3]
+        })
+        .collect::<Vec<_>>();
+    let image = Rgb {
+        width: SIZE,
+        height: SIZE,
+        pixels: &pixels,
+    };
+    assert_eq!(
+        hash(&image),
+        [concat!(
+            "8000000000000000006d80000000000000006d8000000000",
+            "0000006d80000000000000006d80000000000000006d8000",
+            "0000000000006d80000000000000006d8000000000000000"
+        )]
+    );
 }
 
 #[test]
