@@ -4,7 +4,11 @@ Version 0.1.0
 
 Rust implementation of the libpHash 576-bit Marr–Hildreth image fingerprint.
 
-[**Benchmark results**](#performance) · **5.56× to 15.39× speedup** over the reference across 6 inputs. Rust used **82.02% to 93.50% less time** per call. All 6 outputs matched.
+| Reference | Median time saved | Speedup range | Rust faster | Exact matches |
+| --- | ---: | ---: | ---: | ---: |
+| pHash | **89.85%** | 5.56×–15.39× | 6/6 | 6/6 |
+
+Each case counts equally in the median. [See per-input timings and resource use](#performance).
 
 ## Usage
 
@@ -32,7 +36,7 @@ Filter weights use single precision throughout, matching libpHash’s `GetMHKern
 
 ## Performance
 
-Times are medians per call. **Time vs. reference** shows the percentage of time saved or added. **Speedup** is reference time divided by Rust time. Values above 1× favor Rust.
+Times are medians per call. Time saved is the difference between the reference and Rust times divided by the reference time. Speedup is the reference time divided by the Rust time. Values above 1× favor Rust.
 
 ### `hash` vs. pHash
 
