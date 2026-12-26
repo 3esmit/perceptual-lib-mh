@@ -1,21 +1,25 @@
-# perceptual-lib-mh
+# lib-mh
+
+Version 0.1.0
 
 Rust implementation of the libpHash 576-bit Marr–Hildreth image fingerprint.
+
+[**Benchmark results**](#performance) · **5.56× to 15.39× speedup** over the reference across 6 inputs. Rust used **82.02% to 93.50% less time** per call. All 6 outputs matched.
 
 ## Usage
 
 Add the library to a Rust project with Cargo.
 
 ```sh
-cargo add --git https://github.com/3esmit/perceptual-lib-mh.git perceptual-lib-mh
+cargo add --git https://github.com/3esmit/rust-lib-mh.git --branch release/0.1 lib-mh
 ```
 
 ```rust
-use perceptual_lib_mh::Rgb;
+use lib_mh::Rgb;
 
 let rgb = vec![127; 64 * 64 * 3];
 let image = Rgb { width: 64, height: 64, pixels: &rgb };
-let signature = perceptual_lib_mh::hash(&image).unwrap();
+let signature = lib_mh::hash(&image).unwrap();
 ```
 
 Pass one decoded `Rgb` image with each dimension between 1 and 1024 pixels. Supply exactly `width * height * 3` bytes of packed RGB8 in row-major order, with orientation already applied.
@@ -24,36 +28,36 @@ The `Vec<String>` contains one 576-bit hash encoded as 144 hexadecimal digits. C
 
 The filter uses alpha 2 and level 1 on a 512×512 image. Each of 64 neighborhoods contributes nine bits by comparing block sums against the local mean. A uniform filter response yields all zeros.
 
-Filter weights use single precision throughout, matching libpHash's `GetMHKernel`. Earlier revisions computed weights in double precision and rounded them at the end. For images with nearly equal block sums, such as a one-pixel checkerboard, stored hashes from those revisions may change when recomputed.
+Filter weights use single precision throughout, matching libpHash’s `GetMHKernel`. Computing them in double precision and rounding only at the end can flip bits on inputs with nearly equal block sums, such as a one-pixel checkerboard.
 
-## Implementation notes
+## Performance
 
-The resize transposes its output after each pass so both axes can use the same row filter. Padding the input rows lets the compiler vectorize correlation across adjacent pixels while preserving the order of the 289 additions for each response. After finding the global response range, Rust normalizes and sums only the 576 blocks used by the hash, avoiding the reference’s separate crops for all 961 blocks.
+Times are medians per call. **Time vs. reference** shows the percentage of time saved or added. **Speedup** is reference time divided by Rust time. Values above 1× favor Rust.
 
-### Lossless index storage
+### `hash` vs. pHash
 
-An index can store each 144-digit hexadecimal value as 72 bytes, halving the payload. Keep the original byte order and restore leading zeros when formatting the string. Round-trip checks recovered every tested value. This is an optional storage format. The public API and hashing cost are unchanged.
+| Input | Time vs. reference | Speedup | Rust (µs) | Reference (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| 64×64 noise | **93.50% less** | 15.39× | 16,163.247 | 248,742.805 |
+| 512×512 noise | **91.17% less** | 11.33× | 20,762.521 | 235,188.115 |
+| 512×512 pattern | **83.20% less** | 5.95× | 21,065.562 | 125,385.727 |
+| 640×480 noise | **91.40% less** | 11.63× | 26,282.179 | 305,626.483 |
+| 640×480 noise B | **82.02% less** | 5.56× | 23,898.307 | 132,903.211 |
+| 1024×1024 noise | **88.54% less** | 8.72× | 40,464.771 | 353,016.402 |
 
-## Performance and resource use
+<details>
+<summary>hash — latency, throughput, CPU, memory, allocations and I/O</summary>
 
-The v7 run checked all 6 cases below against freshly executed references and the v6 outputs. The v6 column gives the earlier Rust median for the same input. The two runs were independent, so changes between releases also reflect machine load.
+Each row uses 51 warm Rust calls and 21 reference calls. CPU is mean process time per call. Peak RSS includes the input, libraries and runtime. PSS counts a proportional share of resident pages. VM includes virtual reservations.
 
-Tests used Rust 1.90.0 in release mode on Linux x86-64 with an Intel Xeon Platinum 8370C. Each process ran on one logical CPU. Different cases could run concurrently. Times are per call. Noise uses NumPy 2.3.5 with a fresh default_rng(51979) for each RGB size. Noise B uses seed 7917. The pattern combines gradients, XOR and products of pixel coordinates. Rust returns hexadecimal strings. The reference timing excludes conversion to hexadecimal.
-
-CPU is mean process time per call. Peak RSS includes the input, libraries and runtime. PSS counts a proportional share of resident pages. VM includes virtual reservations. Rust used one thread.
-
-### `hash` and pHash e5bdad184
-
-All 6 outputs matched. Rust had a lower median in 6 of 6 cases. Each row uses 51 warm Rust calls and 21 reference calls. A ratio above 1 favors Rust.
-
-| Input | v6 µs | v7 µs | v7 p95 µs | Ref µs | Ref p95 µs | Ref / Rust | Calls/s |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 64×64 noise | 15,700 | 16,163 | 27,961 | 248,743 | 465,769 | 15.389× | 61.87 |
-| 512×512 noise | 19,973 | 20,763 | 27,383 | 235,188 | 247,128 | 11.328× | 48.16 |
-| 512×512 pattern | 19,037 | 21,066 | 29,562 | 125,386 | 206,100 | 5.952× | 47.47 |
-| 640×480 noise | 21,810 | 26,282 | 157,450 | 305,626 | 397,572 | 11.629× | 38.05 |
-| 640×480 noise B | 21,824 | 23,898 | 36,926 | 132,903 | 190,396 | 5.561× | 41.84 |
-| 1024×1024 noise | 35,856 | 40,465 | 50,505 | 353,016 | 473,423 | 8.724× | 24.71 |
+| Input | Rust p95 µs | Ref p95 µs | Rust calls/s |
+| --- | ---: | ---: | ---: |
+| 64×64 noise | 27,961 | 465,769 | 61.87 |
+| 512×512 noise | 27,383 | 247,128 | 48.16 |
+| 512×512 pattern | 29,562 | 206,100 | 47.47 |
+| 640×480 noise | 157,450 | 397,572 | 38.05 |
+| 640×480 noise B | 36,926 | 190,396 | 41.84 |
+| 1024×1024 noise | 50,505 | 473,423 | 24.71 |
 
 | Input | CPU µs | Ref CPU µs | Peak RSS MiB | Ref RSS MiB | End PSS MiB | Peak VM MiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -63,9 +67,6 @@ All 6 outputs matched. Rust had a lower median in 6 of 6 cases. Each row uses 51
 | 640×480 noise | 23,438 | 258,304 | 5.75 | 6.27 | 2.35 | 11.03 |
 | 640×480 noise B | 22,772 | 138,000 | 5.63 | 6.23 | 2.29 | 11.03 |
 | 1024×1024 noise | 43,010 | 292,728 | 8.00 | 12.34 | 5.39 | 14.25 |
-
-<details>
-<summary>Rust allocations, throughput and operating system counters</summary>
 
 Each heap column is in bytes. The allocation counts separate new allocations and reallocations. Growth sums requests plus positive resize increments. Output is live heap held by the returned value.
 
@@ -116,23 +117,23 @@ Disk traffic, block I/O operations and scheduling counters below cover the full 
 <details>
 <summary>Measurement method</summary>
 
-The Rust timer covers the public call on in-memory input after five warm-ups. It excludes startup, input loading, result checks and destruction. First call reports one cold measurement. A separate CPU batch includes result destruction. Calls/s is the reciprocal of the median. The p95 column uses nearest rank.
+Tests used Rust 1.90.0 in release mode on Linux x86-64 with an Intel Xeon Platinum 8370C. Each process used one logical CPU. Different inputs could run concurrently.
 
-A separate Rust executable records live heap bytes above the pre-call baseline. The input, stack space and allocator overhead are excluded. All 11 warm allocation checks agreed. Exact agreement applies to the cases and reference versions shown.
+Noise uses NumPy 2.3.5 with a fresh default_rng(51979) for each RGB size. Noise B uses seed 7917. The pattern combines gradients, XOR and products of pixel coordinates. Rust returns hexadecimal strings. The reference timing excludes conversion to hexadecimal.
 
-</details>
+The Rust timer covers the public call on in-memory input after five warm-ups. It excludes startup, input loading, result checks and destruction. The CPU batch includes result destruction. Calls/s is the reciprocal of the median. The p95 column uses nearest rank.
 
-<details>
-<summary>Other implementations in the earlier benchmark</summary>
-
-The following timings come from the previous comparison on its standard input. They are kept separate because the measurement sessions and some output formats differ.
-
-| Earlier input | Implementation | Median µs | p95 µs | Output or scope |
-| --- | --- | ---: | ---: | ---: |
-| 640×480 noise B | pHash 0.9.4 (C++) | 118,905 | 144,428 | same output |
-| 640×480 noise B | pHash 0.9.6 (C++) | 111,513 | 135,759 | same output |
+A separate Rust executable measures live heap bytes above the pre-call baseline. Input, stack space and allocator overhead are excluded. All 11 warm allocation checks agreed. Exact agreement applies to the inputs and reference profiles shown.
 
 </details>
+
+## Implementation notes
+
+The resize transposes its output after each pass so both axes can use the same row filter. Padding the input rows lets the compiler vectorize correlation across adjacent pixels while preserving the order of the 289 additions for each response. After finding the global response range, Rust normalizes and sums only the 576 blocks used by the hash, avoiding the reference’s separate crops for all 961 blocks.
+
+### Lossless index storage
+
+An index can store each 144-digit hexadecimal value as 72 bytes, halving the payload. Keep the original byte order and restore leading zeros when formatting the string.
 
 ## Development
 
@@ -140,8 +141,8 @@ Run `cargo test --all-features` with Rust 1.90 or later.
 
 ## References
 
-- <https://github.com/aetilius/pHash/tree/e5bdad184f88c6d0e43f188c634b5e2e10ab7779/src>
+- [pHash reference source](https://github.com/aetilius/pHash/tree/e5bdad184f88c6d0e43f188c634b5e2e10ab7779/src)
 
 ## Origin and license
 
-Original Rust implementation at revision `cf2593cf24a7f5633393ce2afda87690086749eb`. See [AGPL-3.0-or-later](https://github.com/3esmit/perceptual-lib-mh/blob/598a8a077134d2df70fe27d9ca09ac33c25a775e/LICENSE).
+This Rust implementation is licensed under [AGPL-3.0-or-later](https://github.com/3esmit/rust-lib-mh/blob/main/LICENSE).
